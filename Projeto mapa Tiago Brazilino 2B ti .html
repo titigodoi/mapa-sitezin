@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Atlas Mundial Interativo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Roboto+Mono:wght@500&display=swap" rel="stylesheet"/>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0D1117;--panel:#161B22;--panel2:#1C2128;--border:#30363D;
+  --blue:#1F6FEB;--green:#2EA043;--text:#E6EDF3;--muted:#8B949E;
+  --accent:#58A6FF;--land:#1E3A5F;--hover:#2A7D4F;--sel:#1F6FEB;
+  --ocean:#0A1628;--w:340px;--r:10px;--t:.2s cubic-bezier(.4,0,.2,1);
+}
+html,body{height:100%;font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);overflow:hidden}
+#app{display:flex;height:100vh}
+
+/* MAP */
+#map{flex:1;background:var(--ocean)}
+.leaflet-container{background:var(--ocean)!important}
+.leaflet-control-zoom a{background:var(--panel)!important;color:var(--text)!important;border-color:var(--border)!important}
+.leaflet-control-zoom a:hover{background:var(--panel2)!important}
+.leaflet-control-attribution{background:rgba(13,17,23,.8)!important;color:var(--muted)!important;font-size:10px}
+.leaflet-control-attribution a{color:var(--accent)!important}
+
+/* PANEL */
+#panel{width:var(--w);min-width:var(--w);background:var(--panel);border-left:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden;box-shadow:-4px 0 24px rgba(0,0,0,.5);z-index:1000}
+#ph{padding:18px 18px 14px;border-bottom:1px solid var(--border);background:var(--panel2)}
+#ph h2{font-size:13px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+#ph p{font-size:11px;color:var(--muted);margin-top:2px;opacity:.6}
+
+/* SEARCH */
+#sb{padding:10px 14px;border-bottom:1px solid var(--border);background:var(--panel2);position:relative}
+#sb input{width:100%;background:var(--bg);border:1px solid var(--border);border-radius:7px;padding:7px 10px 7px 32px;color:var(--text);font-size:13px;font-family:'Inter',sans-serif;outline:none;transition:border-color var(--t),box-shadow var(--t)}
+#sb input::placeholder{color:var(--muted);opacity:.6}
+#sb input:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(31,111,235,.15)}
+#sb .si{position:absolute;left:24px;top:50%;transform:translateY(-50%);color:var(--muted);font-size:13px;pointer-events:none}
+
+/* BODY */
+#pb{flex:1;overflow-y:auto}
+#pb::-webkit-scrollbar{width:4px}
+#pb::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px}
+
+/* EMPTY */
+#empty{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;padding:40px 24px;text-align:center;color:var(--muted);gap:14px}
+#empty .g{font-size:50px;opacity:.3;animation:pulse 3s ease-in-out infinite}
+@keyframes pulse{0%,100%{transform:scale(1);opacity:.3}50%{transform:scale(1.06);opacity:.5}}
+#empty p{font-size:14px;line-height:1.7;max-width:210px}
+
+/* INFO */
+#info{display:none;flex-direction:column;animation:si .28s cubic-bezier(.4,0,.2,1)}
+#info.on{display:flex}
+@keyframes si{from{opacity:0;transform:translateX(14px)}to{opacity:1;transform:none}}
+.hero{padding:22px 18px 18px;background:linear-gradient(135deg,var(--panel2),var(--panel));border-bottom:1px solid var(--border)}
+.fr{display:flex;align-items:center;gap:14px}
+.fw{width:54px;height:38px;border-radius:5px;overflow:hidden;border:1px solid var(--border);flex-shrink:0;box-shadow:0 2px 8px rgba(0,0,0,.4)}
+.fw img{width:100%;height:100%;object-fit:cover}
+.cn{font-size:19px;font-weight:700;line-height:1.2}
+.cc{font-size:11px;color:var(--accent);font-weight:500;background:rgba(31,111,235,.15);padding:2px 8px;border-radius:20px;display:inline-block;margin-top:4px}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:9px;padding:16px 16px 0}
+.card{background:var(--panel2);border:1px solid var(--border);border-radius:7px;padding:11px 13px;display:flex;flex-direction:column;gap:3px;transition:border-color var(--t)}
+.card:hover{border-color:var(--blue)}
+.card .lbl{font-size:10px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.card .val{font-size:13px;font-weight:600;font-family:'Roboto Mono',monospace}
+.card .ico{font-size:15px;margin-bottom:1px}
+.desc{padding:14px 16px 22px}
+.slbl{font-size:10px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-bottom:9px;display:flex;align-items:center;gap:6px}
+.slbl::after{content:'';flex:1;height:1px;background:var(--border)}
+.dt{font-size:13.5px;line-height:1.75;color:var(--muted)}
+
+/* FOOTER */
+#pf{padding:11px 16px;border-top:1px solid var(--border);background:var(--panel2);display:flex;align-items:center;gap:6px}
+#pf span{font-size:11px;color:var(--muted);opacity:.55}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--green);animation:blink 2s ease-in-out infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.3}}
+
+/* MOBILE */
+@media(max-width:680px){
+  :root{--w:100vw}
+  #app{flex-direction:column}
+  #map{height:55vh}
+  #panel{width:100%;min-width:0;height:45vh;border-left:none;border-top:1px solid var(--border)}
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="map"></div>
+  <div id="panel">
+    <div id="ph"><h2>🌍 Atlas Mundial</h2><p>Mapa interativo · clique em um país</p></div>
+    <div id="sb">
+      <span class="si">🔍</span>
+      <input id="si-input" type="text" placeholder="Buscar país..." autocomplete="off"/>
+    </div>
+    <div id="pb">
+      <div id="empty">
+        <div class="g">🌐</div>
+        <p>Clique em um país no mapa para ver suas informações.</p>
+      </div>
+      <div id="info">
+        <div class="hero">
+          <div class="fr">
+            <div class="fw"><img id="i-flag" src="" alt=""/></div>
+            <div><div class="cn" id="i-name"></div><div class="cc" id="i-cont"></div></div>
+          </div>
+        </div>
+        <div class="cards">
+          <div class="card"><div class="ico">🏛️</div><div class="lbl">Capital</div><div class="val" id="i-cap"></div></div>
+          <div class="card"><div class="ico">👥</div><div class="lbl">População</div><div class="val" id="i-pop"></div></div>
+          <div class="card"><div class="ico">📐</div><div class="lbl">Área</div><div class="val" id="i-area"></div></div>
+          <div class="card"><div class="ico">🗣️</div><div class="lbl">Idioma</div><div class="val" id="i-lang"></div></div>
+        </div>
+        <div class="desc"><div class="slbl">Sobre</div><p class="dt" id="i-desc"></p></div>
+      </div>
+    </div>
+    <div id="pf"><div class="dot"></div><span>Dados gerais · 2024</span></div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+// ── BASE DE DADOS ──────────────────────────────────────────────
+const DB = {
+  BRA:{name:'Brasil',capital:'Brasília',pop:'215,3 M',area:'8,5 M km²',lang:'Português',cont:'América do Sul',flag:'br',desc:'O Brasil é o maior país da América Latina e o quinto maior do mundo em território. Abriga a maior floresta tropical do planeta e é reconhecido mundialmente pelo Carnaval, futebol e pela sua biodiversidade extraordinária.'},
+  USA:{name:'Estados Unidos',capital:'Washington D.C.',pop:'331,4 M',area:'9,8 M km²',lang:'Inglês',cont:'América do Norte',flag:'us',desc:'Maior economia do mundo e principal potência global, fundados em 1776. Centro de inovação tecnológica, cultura pop e influência política internacional, com uma diversidade cultural imensa.'},
+  CAN:{name:'Canadá',capital:'Ottawa',pop:'38,2 M',area:'10,0 M km²',lang:'Inglês/Francês',cont:'América do Norte',flag:'ca',desc:'Segundo maior país do mundo em área, famoso por paisagens deslumbrantes e política de imigração acolhedora. Possui uma das maiores qualidades de vida do planeta e vastas reservas naturais.'},
+  MEX:{name:'México',capital:'Cidade do México',pop:'130,3 M',area:'1,96 M km²',lang:'Espanhol',cont:'América do Norte',flag:'mx',desc:'Lar das civilizações Asteca e Maia, o México mistura herança pré-colombiana com modernidade. Uma das maiores economias da América Latina, destaque em gastronomia e turismo arqueológico.'},
+  ARG:{name:'Argentina',capital:'Buenos Aires',pop:'46,0 M',area:'2,78 M km²',lang:'Espanhol',cont:'América do Sul',flag:'ar',desc:'Segunda maior nação da América do Sul, conhecida pelo tango, pela culinária e pelo futebol. Buenos Aires é chamada "Paris da América do Sul" por sua arquitetura e vida cultural vibrante.'},
+  COL:{name:'Colômbia',capital:'Bogotá',pop:'51,5 M',area:'1,14 M km²',lang:'Espanhol',cont:'América do Sul',flag:'co',desc:'Único país da América do Sul com costa no Pacífico e no Caribe. Um dos mais biodiversos do planeta, famoso pelo café, pelas flores e por uma cultura rica e diversa.'},
+  CHL:{name:'Chile',capital:'Santiago',pop:'19,1 M',area:'756 mil km²',lang:'Espanhol',cont:'América do Sul',flag:'cl',desc:'País que se estende por 4.300 km ao longo da costa oeste sul-americana. Do Deserto do Atacama às geleiras da Patagônia, possui uma das geografias mais variadas e espetaculares do mundo.'},
+  PER:{name:'Peru',capital:'Lima',pop:'33,0 M',area:'1,28 M km²',lang:'Espanhol',cont:'América do Sul',flag:'pe',desc:'Centro do Império Inca, abriga Machu Picchu — uma das Sete Maravilhas do Mundo Moderno. Referência global em gastronomia e biodiversidade amazônica, com uma herança cultural milenar.'},
+  VEN:{name:'Venezuela',capital:'Caracas',pop:'28,9 M',area:'912 mil km²',lang:'Espanhol',cont:'América do Sul',flag:'ve',desc:'Detentora das maiores reservas de petróleo do mundo e lar do Salto Ângel, a cachoeira mais alta da Terra. Rica em recursos naturais e belezas como o tepui Roraima e a Grande Savana.'},
+  BOL:{name:'Bolívia',capital:'Sucre',pop:'12,1 M',area:'1,09 M km²',lang:'Espanhol',cont:'América do Sul',flag:'bo',desc:'País de maior altitude média no mundo, com La Paz como capital administrativa mais elevada do planeta. O Salar de Uyuni, maior deserto de sal do mundo, é um de seus cartões-postais únicos.'},
+  PRY:{name:'Paraguai',capital:'Assunção',pop:'7,4 M',area:'406 mil km²',lang:'Espanhol/Guarani',cont:'América do Sul',flag:'py',desc:'País mediterrâneo da América do Sul dividido pelo Rio Paraguai. Um dos maiores geradores de energia hidroelétrica do mundo graças à usina de Itaipu, construída com o Brasil.'},
+  URY:{name:'Uruguai',capital:'Montevidéu',pop:'3,5 M',area:'176 mil km²',lang:'Espanhol',cont:'América do Sul',flag:'uy',desc:'Um dos países mais democráticos e progressistas da América Latina. Destaque em qualidade de vida, educação e bem-estar social, sendo frequentemente o melhor colocado em índices de desenvolvimento humano no continente.'},
+  ECU:{name:'Equador',capital:'Quito',pop:'18,0 M',area:'283 mil km²',lang:'Espanhol',cont:'América do Sul',flag:'ec',desc:'O equador terrestre cruza o país dando-lhe o nome. Lar das Ilhas Galápagos, patrimônio natural que inspirou Darwin. Destaca-se pela biodiversidade única e por paisagens que vão da Amazônia aos Andes.'},
+  CUB:{name:'Cuba',capital:'Havana',pop:'11,3 M',area:'109 mil km²',lang:'Espanhol',cont:'América do Norte',flag:'cu',desc:'Maior ilha do Caribe e única república socialista do hemisfério ocidental. Famosa pela música, praias paradisíacas, carros antigos e pela revolução liderada por Fidel Castro no século XX.'},
+  DEU:{name:'Alemanha',capital:'Berlim',pop:'83,9 M',area:'357 mil km²',lang:'Alemão',cont:'Europa',flag:'de',desc:'Maior economia da Europa e líder global em tecnologia, engenharia e manufatura. Berço de Goethe, Beethoven e Einstein, é pilar da União Europeia e referência mundial em eficiência e sustentabilidade.'},
+  FRA:{name:'França',capital:'Paris',pop:'67,4 M',area:'544 mil km²',lang:'Francês',cont:'Europa',flag:'fr',desc:'País mais visitado do mundo, célebre pela Torre Eiffel, gastronomia, moda e arte. Com uma história de revoluções e impérios, a França moldou os ideais ocidentais de liberdade, igualdade e fraternidade.'},
+  GBR:{name:'Reino Unido',capital:'Londres',pop:'68,2 M',area:'243 mil km²',lang:'Inglês',cont:'Europa',flag:'gb',desc:'Berço da Revolução Industrial e do maior império colonial da história. Hoje é centro global de finanças e cultura, composto por Inglaterra, Escócia, País de Gales e Irlanda do Norte.'},
+  ITA:{name:'Itália',capital:'Roma',pop:'60,4 M',area:'302 mil km²',lang:'Italiano',cont:'Europa',flag:'it',desc:'Berço da civilização romana e do Renascimento, lar do Vaticano. Detém o maior número de Patrimônios da Humanidade da UNESCO e é referência mundial em moda, design, gastronomia e arte.'},
+  ESP:{name:'Espanha',capital:'Madri',pop:'47,4 M',area:'506 mil km²',lang:'Espanhol',cont:'Europa',flag:'es',desc:'Um dos maiores impérios coloniais da história, a Espanha moldou culturas em três continentes. Destino turístico de enorme relevância, famosa pelo flamenco, arquitetura de Gaudí e pela arte de Picasso e Dalí.'},
+  PRT:{name:'Portugal',capital:'Lisboa',pop:'10,3 M',area:'92 mil km²',lang:'Português',cont:'Europa',flag:'pt',desc:'Pioneiro das grandes navegações europeias nos séculos XV e XVI, Portugal estabeleceu rotas para África, Ásia e América. Rica herança cultural marcada pelo Fado, arquitetura manuelina e os pastéis de nata.'},
+  RUS:{name:'Rússia',capital:'Moscou',pop:'144,0 M',area:'17,1 M km²',lang:'Russo',cont:'Europa/Ásia',flag:'ru',desc:'Maior país do mundo, abrangendo 11 fusos horários e dois continentes. Potência nuclear com história imperial milenar, rica produção cultural em literatura, música e ballet clássico.'},
+  POL:{name:'Polônia',capital:'Varsóvia',pop:'38,0 M',area:'312 mil km²',lang:'Polonês',cont:'Europa',flag:'pl',desc:'País de história marcada pela resistência e renascimento. Lar de Copérnico e Chopin, tornou-se uma das economias de maior crescimento da Europa após a queda do comunismo em 1989.'},
+  NLD:{name:'Países Baixos',capital:'Amsterdã',pop:'17,5 M',area:'41 mil km²',lang:'Neerlandês',cont:'Europa',flag:'nl',desc:'Famosos pelos moinhos de vento, tulipas e canais históricos. Amsterdã é um dos principais centros financeiros da Europa. Líder global em agricultura de alta tecnologia e design inovador.'},
+  SWE:{name:'Suécia',capital:'Estocolmo',pop:'10,4 M',area:'450 mil km²',lang:'Sueco',cont:'Europa',flag:'se',desc:'Alto padrão de vida, modelo de bem-estar social e compromisso com a sustentabilidade. Berço de IKEA, Volvo e Spotify. Lar de Alfred Nobel, criador do mais importante prêmio científico do mundo.'},
+  NOR:{name:'Noruega',capital:'Oslo',pop:'5,4 M',area:'385 mil km²',lang:'Norueguês',cont:'Europa',flag:'no',desc:'Frequentemente considerada o país com maior qualidade de vida do planeta. Fiordes deslumbrantes, aurora boreal e uma das maiores rendas per capita do mundo graças ao petróleo do Mar do Norte.'},
+  UKR:{name:'Ucrânia',capital:'Kyiv',pop:'43,0 M',area:'603 mil km²',lang:'Ucraniano',cont:'Europa',flag:'ua',desc:'Maior país inteiramente localizado na Europa. Com longa história eslava, é um dos maiores exportadores de trigo do mundo. Defende sua soberania em um dos momentos mais desafiadores de sua história moderna.'},
+  TUR:{name:'Turquia',capital:'Ancara',pop:'85,3 M',area:'783 mil km²',lang:'Turco',cont:'Europa/Ásia',flag:'tr',desc:'Herdeira do Império Otomano em posição estratégica entre Europa e Ásia. Istambul é a única metrópole no mundo situada em dois continentes. Riquíssima herança cultural e arqueológica milenar.'},
+  CHE:{name:'Suíça',capital:'Berna',pop:'8,7 M',area:'41 mil km²',lang:'Alemão/Francês',cont:'Europa',flag:'ch',desc:'Famosa pela neutralidade política, sistema bancário, chocolate, relógios e paisagens alpinas. Sede de organizações como Cruz Vermelha e OMS. Uma das nações com maior renda per capita do mundo.'},
+  CHN:{name:'China',capital:'Pequim',pop:'1,41 Bi',area:'9,6 M km²',lang:'Mandarim',cont:'Ásia',flag:'cn',desc:'País mais populoso e segunda maior economia global. Civilização de 5.000 anos que inventou o papel, a bússola e a pólvora. Hoje é potência tecnológica, industrial e uma força central na política mundial.'},
+  IND:{name:'Índia',capital:'Nova Délhi',pop:'1,43 Bi',area:'3,3 M km²',lang:'Hindi/Inglês',cont:'Ásia',flag:'in',desc:'País mais populoso do mundo e maior democracia do planeta. Uma das civilizações mais antigas, com imensa diversidade cultural, linguística e religiosa. Potência emergente em tecnologia e serviços.'},
+  JPN:{name:'Japão',capital:'Tóquio',pop:'125,7 M',area:'377 mil km²',lang:'Japonês',cont:'Ásia',flag:'jp',desc:'Nação insular que equilibra tradição milenar e inovação tecnológica de ponta. Terceira maior economia do mundo, referência global em robótica, eletrônicos, automóveis e cultura pop como anime e mangá.'},
+  KOR:{name:'Coreia do Sul',capital:'Seul',pop:'51,7 M',area:'100 mil km²',lang:'Coreano',cont:'Ásia',flag:'kr',desc:'Transformou-se de um dos países mais pobres em potência industrial e cultural em poucas décadas. Líder em eletrônicos (Samsung, LG), automóveis (Hyundai) e exportação do K-pop e cinema mundialmente.'},
+  IDN:{name:'Indonésia',capital:'Jacarta',pop:'277,5 M',area:'1,9 M km²',lang:'Indonésio',cont:'Ásia',flag:'id',desc:'Maior arquipélago do mundo, com mais de 17.000 ilhas, e o quarto país mais populoso. Maior economia do Sudeste Asiático e lar de biodiversidade extraordinária, incluindo orangotangos e dragões-de-komodo.'},
+  SAU:{name:'Arábia Saudita',capital:'Riad',pop:'35,9 M',area:'2,15 M km²',lang:'Árabe',cont:'Ásia',flag:'sa',desc:'Maior economia árabe e principal exportador mundial de petróleo. Guardião dos locais sagrados do Islã — Meca e Medina. Diversificando sua economia com ambiciosos planos de modernização da Visão 2030.'},
+  IRN:{name:'Irã',capital:'Teerã',pop:'87,9 M',area:'1,65 M km²',lang:'Persa',cont:'Ásia',flag:'ir',desc:'A antiga Pérsia possui uma civilização de 2.500 anos. Com vastas reservas de petróleo e gás, tem uma riquíssima herança cultural em poesia, arte e filosofia que influenciou o mundo por milênios.'},
+  PAK:{name:'Paquistão',capital:'Islamabad',pop:'231,4 M',area:'881 mil km²',lang:'Urdu',cont:'Ásia',flag:'pk',desc:'Quinto país mais populoso do mundo, abriga algumas das montanhas mais altas do planeta, incluindo o K2. Potência nuclear e uma das maiores economias emergentes do sul da Ásia.'},
+  AUS:{name:'Austrália',capital:'Camberra',pop:'26,1 M',area:'7,69 M km²',lang:'Inglês',cont:'Oceania',flag:'au',desc:'Único país a ocupar um continente inteiro. Famosa pela Grande Barreira de Coral, pelo Uluru e fauna única — cangurus, coalas e ornitorrincos. Potência econômica com alto padrão de vida.'},
+  THA:{name:'Tailândia',capital:'Bangcoc',pop:'70,1 M',area:'513 mil km²',lang:'Tailandês',cont:'Ásia',flag:'th',desc:'Conhecida como "Terra dos Sorrisos" por sua hospitalidade. Templos budistas esplêndidos, praias paradisíacas e gastronomia inigualável fazem dela um dos destinos mais visitados da Ásia.'},
+  VNM:{name:'Vietnã',capital:'Hanói',pop:'98,2 M',area:'331 mil km²',lang:'Vietnamita',cont:'Ásia',flag:'vn',desc:'País em formato de S na costa leste da Indochina. Com história marcada por guerras, emergiu como uma das economias de maior crescimento do mundo, com forte exportação de eletrônicos e produtos agrícolas.'},
+  MYS:{name:'Malásia',capital:'Kuala Lumpur',pop:'33,2 M',area:'330 mil km²',lang:'Malaio',cont:'Ásia',flag:'my',desc:'Federação multiétnica do Sudeste Asiático famosa pelas Torres Petronas e biodiversidade tropical exuberante. Um dos países de renda média-alta com crescimento econômico mais consistente da região.'},
+  NGA:{name:'Nigéria',capital:'Abuja',pop:'223,8 M',area:'923 mil km²',lang:'Inglês',cont:'África',flag:'ng',desc:'País mais populoso da África e maior economia do continente. Com mais de 500 grupos étnicos e petróleo abundante, tem um setor de entretenimento vibrante — Nollywood é a 2ª maior indústria cinematográfica do mundo.'},
+  ETH:{name:'Etiópia',capital:'Adis Abeba',pop:'126,5 M',area:'1,1 M km²',lang:'Amárico',cont:'África',flag:'et',desc:'Um dos países mais antigos do mundo e o único da África Subsaariana a nunca ter sido colonizado. Considerada o berço da humanidade, com achados arqueológicos únicos como "Lucy". Maior produtor de café da África.'},
+  ZAF:{name:'África do Sul',capital:'Pretória',pop:'60,1 M',area:'1,22 M km²',lang:'11 idiomas',cont:'África',flag:'za',desc:'Economia mais industrializada da África. Com 11 línguas oficiais, superou o apartheid com Nelson Mandela. Famosa pelo Parque Kruger, pela mineração de ouro e diamantes e por uma cultura rica e diversa.'},
+  EGY:{name:'Egito',capital:'Cairo',pop:'106,2 M',area:'1,01 M km²',lang:'Árabe',cont:'África',flag:'eg',desc:'Uma das civilizações mais antigas do mundo — faraós, pirâmides e o Rio Nilo. O Cairo é a maior cidade da África. O Canal de Suez, que conecta o Mediterrâneo ao Mar Vermelho, tem importância estratégica global.'},
+  KEN:{name:'Quênia',capital:'Nairóbi',pop:'56,4 M',area:'580 mil km²',lang:'Suaíli/Inglês',cont:'África',flag:'ke',desc:'Um dos destinos de safári mais famosos do mundo, palco da Grande Migração. Considerado berço do Homo sapiens. Nairóbi é o principal hub tecnológico e econômico da África Oriental.'},
+  DZA:{name:'Argélia',capital:'Argel',pop:'45,6 M',area:'2,38 M km²',lang:'Árabe',cont:'África',flag:'dz',desc:'Maior país da África e do mundo árabe em área. Grande parte do território é Deserto do Saara. Com vastas reservas de petróleo e gás, é uma das principais economias do Maghreb e tem rica herança berbere.'},
+  GHA:{name:'Gana',capital:'Acra',pop:'33,5 M',area:'238 mil km²',lang:'Inglês',cont:'África',flag:'gh',desc:'Primeiro país da África Subsaariana a conquistar a independência na era moderna, em 1957. Modelo de estabilidade democrática, importante produtor de cacau e ouro com economia em crescimento consistente.'},
+  MAR:{name:'Marrocos',capital:'Rabate',pop:'37,9 M',area:'710 mil km²',lang:'Árabe/Berbere',cont:'África',flag:'ma',desc:'Elo entre o mundo árabe-berbere e a Europa. Com cidades imperiais como Fez e Marrakesh, médinas medievais e o Deserto do Saara, é um dos destinos turísticos mais visitados do continente africano.'},
+  TZA:{name:'Tanzânia',capital:'Dodoma',pop:'65,5 M',area:'945 mil km²',lang:'Suaíli',cont:'África',flag:'tz',desc:'Abriga o Kilimanjaro — pico mais alto da África — e o Serengeti, palco da maior migração animal do mundo. Com Zanzibar e os grandes lagos africanos, é um dos países com maior biodiversidade do continente.'},
+  ISR:{name:'Israel',capital:'Jerusalém',pop:'9,4 M',area:'20 mil km²',lang:'Hebraico',cont:'Ásia',flag:'il',desc:'Fundado em 1948, é a "Startup Nation" com um dos ecossistemas de inovação mais densos do mundo. Referência em tecnologia, agricultura no deserto e medicina. Lar de locais sagrados para três grandes religiões.'},
+  ARE:{name:'Emirados Árabes',capital:'Abu Dhabi',pop:'9,9 M',area:'83 mil km²',lang:'Árabe',cont:'Ásia',flag:'ae',desc:'Transformaram-se de país desértico em nação riquíssima em poucas décadas graças ao petróleo. Dubai abriga o Burj Khalifa, o edifício mais alto do mundo, e é sinônimo de turismo de luxo e arquitetura futurística.'},
+  IRQ:{name:'Iraque',capital:'Bagdá',pop:'42,2 M',area:'438 mil km²',lang:'Árabe',cont:'Ásia',flag:'iq',desc:'A antiga Mesopotâmia é considerada o berço da civilização humana. Entre os rios Tigre e Eufrates surgiram as primeiras cidades, a escrita cuneiforme e os primeiros códigos de leis da humanidade.'},
+  AFG:{name:'Afeganistão',capital:'Cabul',pop:'40,7 M',area:'652 mil km²',lang:'Dari/Pashto',cont:'Ásia',flag:'af',desc:'País montanhoso no coração da Ásia Central, historicamente a "encruzilhada das civilizações". Rota da Rota da Seda, possui riqueza cultural milenar e tem passado por décadas de conflitos geopolíticos intensos.'},
+  PHL:{name:'Filipinas',capital:'Manila',pop:'115,6 M',area:'300 mil km²',lang:'Filipino',cont:'Ásia',flag:'ph',desc:'Arquipélago de mais de 7.000 ilhas no Sudeste Asiático com um dos maiores índices de biodiversidade marinha do mundo. Com forte influência espanhola e americana, é um país jovem, vibrante e de rápido crescimento econômico.'},
+  MMR:{name:'Myanmar',capital:'Naypyidaw',pop:'54,4 M',area:'677 mil km²',lang:'Birmanês',cont:'Ásia',flag:'mm',desc:'Antigo nome Birmânia, é um país de rica herança budista com templos esplêndidos como Bagan. Rica em recursos naturais como rubis, jade e petróleo, enfrenta importantes desafios políticos e de desenvolvimento.'},
+  KAZ:{name:'Cazaquistão',capital:'Astana',pop:'19,2 M',area:'2,7 M km²',lang:'Cazaque',cont:'Ásia',flag:'kz',desc:'Maior país sem saída para o mar do mundo e nono maior em área total. Lar de vastas estepes, é rico em petróleo e minérios. Astana, sua capital, exibe uma arquitetura futurística impressionante no coração da estepe.'},
+  UZB:{name:'Uzbequistão',capital:'Tashkent',pop:'35,3 M',area:'448 mil km²',lang:'Uzbeque',cont:'Ásia',flag:'uz',desc:'Coração da antiga Rota da Seda, com cidades lendárias como Samarcanda e Bukhara. Lar da civilização islâmica medieval, possui monumentos que estão entre os mais belos do mundo islâmico.'},
+  COD:{name:'R. D. Congo',capital:'Kinshasa',pop:'99,0 M',area:'2,34 M km²',lang:'Francês',cont:'África',flag:'cd',desc:'Segundo maior país da África e lar da segunda maior floresta tropical do mundo. Possui reservas colossais de minerais estratégicos como cobre, cobalto e coltan, fundamentais para a tecnologia moderna.'},
+  SDN:{name:'Sudão',capital:'Cartum',pop:'46,9 M',area:'1,88 M km²',lang:'Árabe',cont:'África',flag:'sd',desc:'Com as pirâmides de Meroe e a civilização núbia milenar, o Sudão tem uma das histórias mais ricas da África. Localizado na encruzilhada entre o norte árabe e a África subsaariana, é rico em ouro e petróleo.'},
+  MOZ:{name:'Moçambique',capital:'Maputo',pop:'32,8 M',area:'801 mil km²',lang:'Português',cont:'África',flag:'mz',desc:'País lusófono na costa oriental da África com praias paradisíacas e uma das maiores reservas de gás natural do mundo. Com uma história marcada pela colonização e pela guerra civil, busca seu desenvolvimento econômico.'},
+  AGO:{name:'Angola',capital:'Luanda',pop:'34,5 M',area:'1,25 M km²',lang:'Português',cont:'África',flag:'ao',desc:'Um dos maiores produtores de petróleo da África Subsaariana e com vastas reservas de diamantes. Com uma história marcada pela colonização portuguesa e décadas de guerra civil, Angola é hoje uma economia em reconstrução.'},
+  ZWE:{name:'Zimbábue',capital:'Harare',pop:'16,3 M',area:'390 mil km²',lang:'16 idiomas',cont:'África',flag:'zw',desc:'Lar das Cataratas Vitória, uma das maiores e mais espetaculares do mundo. Tem um rico patrimônio histórico das ruínas de Grande Zimbábue. O país passou por grandes desafios econômicos mas possui enorme potencial turístico.'},
+  NZL:{name:'Nova Zelândia',capital:'Wellington',pop:'5,1 M',area:'268 mil km²',lang:'Inglês/Maori',cont:'Oceania',flag:'nz',desc:'Arquipélago no Pacífico Sul com paisagens de tirar o fôlego — fiordes, vulcões e campos de gelo. Cenário do filme O Senhor dos Anéis, é referência mundial em qualidade de vida e preservação ambiental e cultural maori.'},
+  PNG:{name:'Papua Nova Guiné',capital:'Port Moresby',pop:'10,0 M',area:'462 mil km²',lang:'Inglês',cont:'Oceania',flag:'pg',desc:'Um dos países com maior diversidade linguística do mundo, com mais de 800 línguas. Metade da ilha de Nova Guiné, possui florestas tropicais intocadas, tribos isoladas e uma fauna única com aves-do-paraíso.'},
+};
+
+// Mapeamento por múltiplos campos do GeoJSON (nome em inglês e ISO)
+// Cobre variações de propriedades entre diferentes versões do GeoJSON
+const NAME_MAP = {};
+Object.entries(DB).forEach(([key, val]) => {
+  // índice pelo nome em português (lowercase)
+  NAME_MAP[val.name.toLowerCase()] = key;
+});
+
+// Nomes em inglês como aparecem no GeoJSON → chave do DB
+const EN_MAP = {
+  'brazil':'BRA','united states of america':'USA','united states':'USA','canada':'CAN',
+  'mexico':'MEX','argentina':'ARG','colombia':'COL','chile':'CHL','peru':'PER',
+  'venezuela':'VEN','bolivia':'BOL','paraguay':'PRY','uruguay':'URY','ecuador':'ECU',
+  'cuba':'CUB','germany':'DEU','france':'FRA','united kingdom':'GBR','italy':'ITA',
+  'spain':'ESP','portugal':'PRT','russia':'RUS','poland':'POL','netherlands':'NLD',
+  'sweden':'SWE','norway':'NOR','ukraine':'UKR','turkey':'TUR','switzerland':'CHE',
+  'china':'CHN','india':'IND','japan':'JPN','south korea':'KOR','republic of korea':'KOR',
+  'indonesia':'IDN','saudi arabia':'SAU','iran':'IRN','pakistan':'PAK','australia':'AUS',
+  'thailand':'THA','vietnam':'VNM','viet nam':'VNM','malaysia':'MYS','nigeria':'NGA',
+  'ethiopia':'ETH','south africa':'ZAF','egypt':'EGY','kenya':'KEN','algeria':'DZA',
+  'ghana':'GHA','morocco':'MAR','tanzania':'TZA','united republic of tanzania':'TZA',
+  'israel':'ISR','united arab emirates':'ARE','iraq':'IRQ','afghanistan':'AFG',
+  'philippines':'PHL','myanmar':'MMR','burma':'MMR','kazakhstan':'KAZ','uzbekistan':'UZB',
+  'democratic republic of the congo':'COD','dr congo':'COD','congo':'COD',
+  'sudan':'SDN','mozambique':'MOZ','angola':'AGO','zimbabwe':'ZWE',
+  'new zealand':'NZL','papua new guinea':'PNG','guyana':'GUY','suriname':'SUR',
+};
+
+// ISO A3 → chave do DB (fallback)
+const ISO_MAP = {
+  'BRA':'BRA','USA':'USA','CAN':'CAN','MEX':'MEX','ARG':'ARG','COL':'COL','CHL':'CHL',
+  'PER':'PER','VEN':'VEN','BOL':'BOL','PRY':'PRY','URY':'URY','ECU':'ECU','GUY':'GUY',
+  'SUR':'SUR','CUB':'CUB','DEU':'DEU','FRA':'FRA','GBR':'GBR','ITA':'ITA','ESP':'ESP',
+  'PRT':'PRT','RUS':'RUS','POL':'POL','NLD':'NLD','SWE':'SWE','NOR':'NOR','UKR':'UKR',
+  'TUR':'TUR','CHE':'CHE','CHN':'CHN','IND':'IND','JPN':'JPN','KOR':'KOR','IDN':'IDN',
+  'SAU':'SAU','IRN':'IRN','PAK':'PAK','AUS':'AUS','THA':'THA','VNM':'VNM','MYS':'MYS',
+  'NGA':'NGA','ETH':'ETH','ZAF':'ZAF','EGY':'EGY','KEN':'KEN','DZA':'DZA','GHA':'GHA',
+  'MAR':'MAR','TZA':'TZA','ISR':'ISR','ARE':'ARE','IRQ':'IRQ','AFG':'AFG','PHL':'PHL',
+  'MMR':'MMR','KAZ':'KAZ','UZB':'UZB','COD':'COD','SDN':'SDN','MOZ':'MOZ','AGO':'AGO',
+  'ZWE':'ZWE','NZL':'NZL','PNG':'PNG',
+};
+
+// Resolve a chave do DB a partir das propriedades do GeoJSON
+function resolveKey(props) {
+  // 1) tenta pelo nome em inglês (mais confiável)
+  const name = (props.ADMIN || props.admin || props.name || props.NAME || '').toLowerCase();
+  if (name && EN_MAP[name]) return EN_MAP[name];
+  // 2) tenta pelo ISO A3
+  const iso = props.ISO_A3 || props.iso_a3 || props.ADM0_A3 || props.ISO3 || '';
+  if (iso && ISO_MAP[iso]) return ISO_MAP[iso];
+  // 3) tenta pelo nome em português
+  if (name && NAME_MAP[name]) return NAME_MAP[name];
+  return null;
+}
+
+// ── MAPA ──────────────────────────────────────────────────────
+const map = L.map('map', {
+  center: [20, 10],
+  zoom: 2,
+  minZoom: 1.5,
+  maxZoom: 6,
+  zoomControl: true,
+  attributionControl: true,
+  worldCopyJump: false,
+});
+
+// Tile escuro (CartoDB Dark Matter, gratuito)
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{r}.png', {
+  attribution: '© <a href="https://carto.com/">CARTO</a> © <a href="https://openstreetmap.org/copyright">OpenStreetMap</a>',
+  subdomains: 'abcd', maxZoom: 19,
+}).addTo(map);
+
+let selectedLayer = null;
+
+function style(feat, hov, sel) {
+  const iso = feat.properties?.ISO_A3 || feat.properties?.iso_a3;
+  const isSelected = selectedLayer && selectedLayer.feature === feat;
+  return {
+    fillColor: isSelected ? '#1F6FEB' : hov ? '#2A7D4F' : '#1E3A5F',
+    fillOpacity: isSelected ? 0.85 : hov ? 0.8 : 0.65,
+    color: isSelected ? '#58A6FF' : '#0D2137',
+    weight: isSelected ? 1.5 : 0.5,
+  };
+}
+
+function onEach(feat, layer) {
+  layer.on({
+    mouseover(e) {
+      if (e.target === selectedLayer) return;
+      e.target.setStyle({ fillColor:'#2A7D4F', fillOpacity:0.8 });
+      e.target.bringToFront();
+    },
+    mouseout(e) {
+      if (e.target === selectedLayer) return;
+      e.target.setStyle({ fillColor:'#1E3A5F', fillOpacity:0.65, color:'#0D2137', weight:0.5 });
+    },
+    click(e) {
+      // Restaura anterior
+      if (selectedLayer && selectedLayer !== e.target) {
+        selectedLayer.setStyle({ fillColor:'#1E3A5F', fillOpacity:0.65, color:'#0D2137', weight:0.5 });
+      }
+      selectedLayer = e.target;
+      e.target.setStyle({ fillColor:'#1F6FEB', fillOpacity:0.85, color:'#58A6FF', weight:1.5 });
+      e.target.bringToFront();
+      const key = resolveKey(feat.properties || {});
+      const fallback = feat.properties?.ADMIN || feat.properties?.admin || feat.properties?.name || feat.properties?.NAME || '';
+      updatePanel(key, fallback);
+    },
+  });
+
+  // Tooltip com nome
+  const name = feat.properties?.ADMIN || feat.properties?.name || '';
+  if (name) layer.bindTooltip(name, { sticky:true, className:'', opacity:1 });
+}
+
+// Carrega GeoJSON de países (Natural Earth, domínio público via CDN)
+fetch('https://raw.githubusercontent.com/datasets/geo-countries/master/data/countries.geojson')
+  .then(r => r.json())
+  .then(data => {
+    L.geoJSON(data, {
+      style: f => style(f, false, false),
+      onEachFeature: onEach,
+    }).addTo(map);
+  })
+  .catch(() => {
+    // Fallback: outro CDN
+    fetch('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json')
+      .then(r => r.json())
+      .then(data => {
+        const geojson = topojson.feature(data, data.objects.countries);
+        L.geoJSON(geojson, {
+          style: f => ({ fillColor:'#1E3A5F', fillOpacity:0.65, color:'#0D2137', weight:0.5 }),
+        }).addTo(map);
+      });
+  });
+
+// ── PAINEL ────────────────────────────────────────────────────
+function updatePanel(key, fallbackName) {
+  const d = DB[key];
+  const empty = document.getElementById('empty');
+  const info  = document.getElementById('info');
+
+  if (!d) {
+    empty.style.display = 'flex';
+    empty.querySelector('p').textContent = fallbackName
+      ? `Informações detalhadas de "${fallbackName}" em breve.`
+      : 'Clique em um país para ver suas informações.';
+    info.classList.remove('on');
+    return;
+  }
+
+  empty.style.display = 'none';
+  info.classList.remove('on');
+  void info.offsetWidth; // reflow para reativar animação
+  info.classList.add('on');
+
+  document.getElementById('i-name').textContent  = d.name;
+  document.getElementById('i-cont').textContent  = d.cont;
+  document.getElementById('i-cap').textContent   = d.capital;
+  document.getElementById('i-pop').textContent   = d.pop;
+  document.getElementById('i-area').textContent  = d.area;
+  document.getElementById('i-lang').textContent  = d.lang;
+  document.getElementById('i-desc').textContent  = d.desc;
+  document.getElementById('i-flag').src = `https://flagcdn.com/w80/${d.flag}.png`;
+  document.getElementById('i-flag').alt = `Bandeira de ${d.name}`;
+}
+
+// ── BUSCA ─────────────────────────────────────────────────────
+document.getElementById('si-input').addEventListener('input', function() {
+  const q = this.value.trim().toLowerCase();
+  if (!q) return;
+  const match = Object.entries(DB).find(([, v]) => v.name.toLowerCase().includes(q));
+  if (match) {
+    // Só atualiza painel, não move o mapa (melhor UX)
+    updatePanel(match[0]);
+  }
+});
+document.getElementById('si-input').addEventListener('keydown', function(e) {
+  if (e.key === 'Escape') { this.value = ''; }
+});
+</script>
+</body>
+</html>
